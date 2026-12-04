@@ -10,6 +10,10 @@ class FakeTradeScript:
 
     def __init__(self, *args):
         FakeTradeScript.instances += 1
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
 
     def buy_token(self) -> Signature:
         return Signature.default()
@@ -68,3 +72,15 @@ def test_trade_script_created_once(client):
         client.post("/api/sell")
 
     assert FakeTradeScript.instances == 1
+
+
+def test_trade_script_close_registered_at_exit(monkeypatch):
+    registered = []
+    monkeypatch.setattr(web.app, "SolanaTradeScript", FakeTradeScript)
+    monkeypatch.setattr(web.app.atexit, "register", registered.append)
+
+    create_app()
+
+    assert len(registered) == 1
+    assert registered[0].__self__.__class__ is FakeTradeScript
+    assert registered[0].__name__ == "close"

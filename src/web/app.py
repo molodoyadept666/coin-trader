@@ -1,3 +1,4 @@
+import atexit
 from pathlib import Path
 
 from flask import Flask, jsonify, send_from_directory
@@ -11,6 +12,7 @@ def create_app() -> Flask:
     app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
 
     trade = SolanaTradeScript()
+    atexit.register(trade.close)
 
     @app.get("/")
     def index():
