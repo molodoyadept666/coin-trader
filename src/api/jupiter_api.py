@@ -15,6 +15,21 @@ class JupiterAPIError(Exception): ...
 
 
 @dataclass(frozen=True)
+class Quote:
+    input_mint: Pubkey
+    output_mint: Pubkey
+    in_amount: int
+    out_amount: int
+
+    @property
+    def price(self) -> float:
+        """Выходные единицы за одну входную (out / in)."""
+        if self.in_amount <= 0:
+            raise ValueError("in_amount должен быть > 0")
+        return self.out_amount / self.in_amount
+
+
+@dataclass(frozen=True)
 class TransactionInstructions:
     input_mint: Pubkey
     output_mint: Pubkey
@@ -66,6 +81,30 @@ class JupiterAPI:
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.close()
 
+    def get_quote(
+            self,
+            input_mint: str | Pubkey,
+            output_mint: str | Pubkey,
+            amount: int,
+    ) -> Quote:
+        """Лёгкая котировка через GET /order без taker (без transaction)."""
+        params = {
+            "inputMint": str(input_mint),
+            "outputMint": str(output_mint),
+            "amount": str(amount),
+        }
+        response = self.client.get("/order", params=params)
+        data = self._parse_response(response, endpoint="/order")
+        try:
+            return Quote(
+                input_mint=Pubkey.from_string(data["inputMint"]),
+                output_mint=Pubkey.from_string(data["outputMint"]),
+                in_amount=int(data["inAmount"]),
+                out_amount=int(data["outAmount"]),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise JupiterAPIError(f"Неожиданный формат ответа /order: {exc!r}") from exc
+
     def get_transaction_instructions(
             self,
             output_mint: str | Pubkey,
@@ -89,14 +128,17 @@ class JupiterAPI:
             params["mode"] = "fast"
 
         response = self.client.get("/build", params=params)
-        data = self._parse_response(response)
+        data = self._parse_response(response, endpoint="/build")
         try:
             return self._to_transaction_params(data)
         except (KeyError, TypeError, ValueError) as exc:
             raise JupiterAPIError(f"Неожиданный формат ответа /build: {exc!r}") from exc
 
     @staticmethod
-    def _parse_response(response: httpx.Response) -> dict[str, Any]:
+    def _parse_response(
+            response: httpx.Response,
+            endpoint: str = "/build",
+    ) -> dict[str, Any]:
         try:
             data = response.json()
         except ValueError:
@@ -105,10 +147,10 @@ class JupiterAPI:
         if response.is_error:
             detail = data.get("error") if isinstance(data, dict) else None
             raise JupiterAPIError(
-                f"/build вернул {response.status_code}: {detail or response.text}"
+                f"{endpoint} вернул {response.status_code}: {detail or response.text}"
             )
         if not isinstance(data, dict):
-            raise JupiterAPIError("/build вернул не JSON-объект")
+            raise JupiterAPIError(f"{endpoint} вернул не JSON-объект")
         return data
 
     @classmethod
