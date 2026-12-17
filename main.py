@@ -9,6 +9,7 @@ def main() -> None:
     from web.app import create_app
 
     app = create_app()
+    # Слушаем только localhost: торговый API не должен быть доступен извне.
     app.run(host="127.0.0.1", port=8000, threaded=True, debug=False)
 
 
